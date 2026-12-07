@@ -20,6 +20,7 @@
     }
   ],
   "rewrites": [
+    { "source": "/s/:path*", "destination": "https://qiltb-api.onrender.com/s/:path*" },
     { "source": "/((?!assets/).*)", "destination": "/index.html" }
   ]
 }
