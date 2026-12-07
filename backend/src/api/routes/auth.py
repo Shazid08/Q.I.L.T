@@ -764,7 +764,7 @@ async def oauth_login(provider: str, request: Request, next: str | None = None):
 
 
 def _userinfo_email_verified(userinfo: dict) -> bool:
-    value = userinfo.get("email_verified")
+    value = userinfo.get("email_verified") if "email_verified" in userinfo else userinfo.get("emailVerified")
     return value is True or (isinstance(value, str) and value.lower() == "true")
 
 

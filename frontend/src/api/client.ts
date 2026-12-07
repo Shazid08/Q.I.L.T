@@ -4,7 +4,25 @@ import { postToNative } from '../lib/nativeBridge';
 import { dropStaleCompanyId, getCompanySwitch, getPageCompanyId, waitForCompanySwitch } from '../lib/pageCompany';
 import { SESSION_EXPIRED_REASON, loginPathWithNext } from '../utils/nextPath';
 
-const baseURL = import.meta.env.VITE_API_BASE_URL || '/api';
+export function normalizeApiBaseUrl(raw?: string | null): string {
+  const trimmed = typeof raw === 'string' ? raw.trim().replace(/\/+$/, '') : '';
+  if (!trimmed) {
+    return '/api';
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (!parsed.pathname || parsed.pathname === '/') {
+        return `${parsed.origin}/api`;
+      }
+    } catch {
+      // Fall through to trimmed string.
+    }
+  }
+  return trimmed;
+}
+
+const baseURL = normalizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
 
 /** The API root, for the few URLs the browser navigates to rather than fetches. */
 export const apiBaseURL = baseURL;
@@ -22,7 +40,7 @@ declare module 'axios' {
 
 const api = axios.create({
   baseURL,
-  timeout: 10000,
+  timeout: 45000,
 });
 
 let refreshPromise: Promise<string | null> | null = null;

@@ -2,7 +2,7 @@ import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 
 import axios from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import api, { getApiErrorDetails, getApiErrorMessage, getBlobErrorMessage, setSessionEndedHandler } from './client';
+import api, { getApiErrorDetails, getApiErrorMessage, getBlobErrorMessage, normalizeApiBaseUrl, setSessionEndedHandler } from './client';
 import { checkForCompanySwitch, forgetPageCompanyId, getCompanySwitch, getPageCompanyId, settlePageCompanyId } from '../lib/pageCompany';
 
 /* Node environment, no DOM: storage is an in-memory stub and the WebView bridge
@@ -499,5 +499,16 @@ describe('a tab keeps its own company (#1313)', () => {
     checkForCompanySwitch();
     await expect(read).resolves.toMatchObject({ response: { status: 404 } });
     expect(calls).toBe(1);
+  });
+});
+
+describe('normalizeApiBaseUrl', () => {
+  it('appends /api to bare origin URLs while preserving existing paths', () => {
+    expect(normalizeApiBaseUrl(undefined)).toBe('/api');
+    expect(normalizeApiBaseUrl('')).toBe('/api');
+    expect(normalizeApiBaseUrl('/api/')).toBe('/api');
+    expect(normalizeApiBaseUrl('https://qiltb-api.onrender.com')).toBe('https://qiltb-api.onrender.com/api');
+    expect(normalizeApiBaseUrl('https://qiltb-api.onrender.com/')).toBe('https://qiltb-api.onrender.com/api');
+    expect(normalizeApiBaseUrl('https://qiltb-api.onrender.com/api/')).toBe('https://qiltb-api.onrender.com/api');
   });
 });

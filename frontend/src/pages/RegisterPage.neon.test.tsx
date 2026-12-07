@@ -11,6 +11,8 @@ vi.mock('../context/AuthContext', () => ({
 vi.mock('../lib/neonAuth', () => ({
   isNeonAuthEnabled: true,
   signUpWithNeonEmail: vi.fn(),
+  verifyNeonEmailOtp: vi.fn(),
+  resendNeonVerificationOtp: vi.fn(),
   startNeonSocialSignIn: vi.fn(),
   withNeonGoogleProvider: (providers: Array<{ id: string; name: string }>) =>
     providers.some((p) => p.id === 'google') ? providers : [...providers, { id: 'google', name: 'Google' }],

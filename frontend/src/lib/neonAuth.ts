@@ -108,25 +108,71 @@ export async function getNeonSessionToken(): Promise<string> {
   return token;
 }
 
-/** Sign up with email & password via Neon Managed Better Auth and verify the live user session. */
+/** Sign up with email & password via Neon Managed Better Auth, verifying or returning OTP requirement. */
 export async function signUpWithNeonEmail(params: {
   name: string;
   email: string;
   password: string;
-}): Promise<{ user: NeonAuthUser; token: string }> {
+}): Promise<{ user: NeonAuthUser; token: string | null; requiresVerification: boolean }> {
   const client = requireClient();
   const result = (await client.signUp.email({
     name: params.name,
     email: params.email,
     password: params.password,
-  })) as BetterAuthResult<{ user?: NeonAuthUser | null }>;
+  })) as BetterAuthResult<{ token?: string | null; user?: NeonAuthUser | null }>;
   if (result?.error || !result?.data?.user) {
     unwrapAuthError(result, 'Unable to create the account.');
   }
 
   const sessionUser = (await getNeonSessionUser()) ?? result.data.user;
+  const jwt = internalNeonAuth ? await internalNeonAuth.getJWTToken().catch(() => null) : null;
+  if (!jwt && sessionUser.emailVerified === false) {
+    return { user: sessionUser, token: null, requiresVerification: true };
+  }
+  if (!jwt) {
+    throw new Error('Could not obtain a Neon Auth verification token.');
+  }
+  return { user: sessionUser, token: jwt, requiresVerification: false };
+}
+
+type EmailOtpClient = {
+  emailOtp: {
+    verifyEmail: (params: { email: string; otp: string }) => Promise<unknown>;
+    sendVerificationOtp: (params: { email: string; type: 'email-verification' }) => Promise<unknown>;
+  };
+};
+
+/** Verify an email OTP sent by Neon Managed Better Auth and mint a backend exchange JWT. */
+export async function verifyNeonEmailOtp(params: {
+  email: string;
+  otp: string;
+}): Promise<{ user: NeonAuthUser; token: string }> {
+  const client = requireClient() as unknown as EmailOtpClient;
+  const result = (await client.emailOtp.verifyEmail({
+    email: params.email,
+    otp: params.otp,
+  })) as BetterAuthResult<{ user?: NeonAuthUser | null }>;
+  if (result?.error) {
+    unwrapAuthError(result, 'Invalid or expired verification code.');
+  }
+  const sessionUser = (await getNeonSessionUser()) ?? result?.data?.user;
+  if (!sessionUser) {
+    throw new Error('Email verified, please sign in with your password.');
+  }
   const token = await getNeonSessionToken();
   return { user: sessionUser, token };
+}
+
+/** Request a new email verification OTP from Neon Managed Better Auth. */
+export async function resendNeonVerificationOtp(email: string): Promise<void> {
+  const client = requireClient() as unknown as EmailOtpClient;
+  const result = (await client.emailOtp.sendVerificationOtp({
+    email,
+    type: 'email-verification',
+  })) as BetterAuthResult<{ success?: boolean }>;
+  if (result?.error) {
+    unwrapAuthError(result, 'Unable to send a new verification code.');
+  }
 }
 
 /** Sign in with email & password via Neon Managed Better Auth and fetch a backend-exchange token. */

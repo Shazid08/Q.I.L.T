@@ -107,8 +107,13 @@ export default function LoginPage() {
           await setSession(tokens);
           navigate(next, { replace: true });
           return;
-        } catch {
-          // Fall through to show standard invalid-credentials / verification guidance.
+        } catch (neonErr) {
+          const neonMessage = authErrorMessage(neonErr, '');
+          if (neonMessage) {
+            setShowVerificationHelp(/verif/i.test(neonMessage));
+            setError(neonMessage);
+            return;
+          }
         }
       }
       // A new account has no password until its email link is opened. The API

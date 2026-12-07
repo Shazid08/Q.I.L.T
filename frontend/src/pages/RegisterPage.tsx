@@ -5,8 +5,10 @@ import { useAuth } from '../context/AuthContext';
 import { identifyUser } from '../lib/analytics';
 import {
   isNeonAuthEnabled,
+  resendNeonVerificationOtp,
   signUpWithNeonEmail,
   startNeonSocialSignIn,
+  verifyNeonEmailOtp,
   withNeonGoogleProvider,
 } from '../lib/neonAuth';
 import { registerAndIdentify } from '../lib/signupIdentity';
@@ -34,6 +36,8 @@ export default function RegisterPage() {
   const [submitting, setSubmitting] = useState(false);
   const [emailSuggestion, setEmailSuggestion] = useState<string | null>(null);
   const [submittedEmail, setSubmittedEmail] = useState<string | null>(pendingEmail);
+  const [otpPendingEmail, setOtpPendingEmail] = useState<string | null>(null);
+  const [otpCode, setOtpCode] = useState('');
   const emailInputRef = useRef<HTMLInputElement>(null);
   const [focusEmail, setFocusEmail] = useState(false);
   const config = useAuthConfig();
@@ -85,12 +89,17 @@ export default function RegisterPage() {
       const trimmedEmail = email.trim();
       const trimmedName = fullName.trim();
       if (neonEmailSignup) {
-        const { token } = await signUpWithNeonEmail({
+        const result = await signUpWithNeonEmail({
           name: trimmedName,
           email: trimmedEmail,
           password,
         });
-        const tokens = await exchangeNeonToken(token);
+        if (result.requiresVerification || !result.token) {
+          setOtpPendingEmail(trimmedEmail);
+          setSuccess(`Enter the verification code sent to ${trimmedEmail}.`);
+          return;
+        }
+        const tokens = await exchangeNeonToken(result.token);
         identifyUser(trimmedEmail, { email: trimmedEmail });
         await setSession(tokens);
         navigate(next, { replace: true });
@@ -108,6 +117,38 @@ export default function RegisterPage() {
     }
   }
 
+  async function onVerifyOtp(event: FormEvent) {
+    event.preventDefault();
+    if (!otpPendingEmail) return;
+    try {
+      setSubmitting(true);
+      setError('');
+      const { token } = await verifyNeonEmailOtp({
+        email: otpPendingEmail,
+        otp: otpCode.trim(),
+      });
+      const tokens = await exchangeNeonToken(token);
+      identifyUser(otpPendingEmail, { email: otpPendingEmail });
+      await setSession(tokens);
+      navigate(next, { replace: true });
+    } catch (err) {
+      setError(authErrorMessage(err, 'Invalid or expired verification code'));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function onResendOtp() {
+    if (!otpPendingEmail) return;
+    try {
+      setError('');
+      await resendNeonVerificationOtp(otpPendingEmail);
+      setSuccess(`A new verification code was sent to ${otpPendingEmail}.`);
+    } catch (err) {
+      setError(authErrorMessage(err, 'Unable to resend the verification code'));
+    }
+  }
+
   async function onResend() {
     if (!submittedEmail) return;
     try {
@@ -122,6 +163,54 @@ export default function RegisterPage() {
   const toasts = (
     <StatusToasts error={error} success={success} onClearError={() => setError('')} onClearSuccess={() => setSuccess('')} />
   );
+
+  if (otpPendingEmail) {
+    return (
+      <AuthLayout title="Verify your email">
+        <div>
+          <p className="eyebrow">Q.I.L.T</p>
+          <h2 className="page-title">Check your email</h2>
+          <p className="section-copy">
+            We sent a verification code to <strong>{otpPendingEmail}</strong>.
+          </p>
+        </div>
+        <form onSubmit={onVerifyOtp} className="stack">
+          <div className="field--full">
+            <label htmlFor="otp-code">Verification code</label>
+            <input
+              id="otp-code"
+              className="input"
+              inputMode="numeric"
+              placeholder="Enter code from email"
+              value={otpCode}
+              onChange={(event) => setOtpCode(event.target.value)}
+              autoComplete="one-time-code"
+              required
+            />
+          </div>
+          {toasts}
+          <button className="button button--primary" disabled={submitting}>
+            {submitting ? 'Verifying...' : 'Verify email'}
+          </button>
+          <button type="button" className="button button--ghost" onClick={() => void onResendOtp()} disabled={submitting}>
+            Resend code
+          </button>
+          <button
+            type="button"
+            className="button button--ghost"
+            onClick={() => {
+              setOtpPendingEmail(null);
+              setOtpCode('');
+              setError('');
+              setSuccess('');
+            }}
+          >
+            Use a different email
+          </button>
+        </form>
+      </AuthLayout>
+    );
+  }
 
   if (submittedEmail) {
     return (
