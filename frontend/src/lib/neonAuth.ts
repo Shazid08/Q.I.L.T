@@ -21,6 +21,52 @@ export type NeonAuthUser = {
   emailVerified?: boolean;
 };
 
+const NEON_GOOGLE_PROVIDER = { id: 'google', name: 'Google' } as const;
+
+/** Append Neon-managed Google OAuth when Neon Auth is enabled and backend OAuth isn't already listed. */
+export function withNeonGoogleProvider<T extends { id: string; name: string }>(providers: T[]): Array<T | { id: string; name: string }> {
+  if (!isNeonAuthEnabled || providers.some((provider) => provider.id === 'google')) {
+    return providers;
+  }
+  return [...providers, NEON_GOOGLE_PROVIDER];
+}
+
+/** Build the same-origin `/login` callback URL that finishes exchanging the Neon OAuth session. */
+export function neonOAuthCallbackUrl(next: string): string {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const url = new URL('/login', origin || 'http://localhost');
+  url.searchParams.set('neon_oauth', '1');
+  if (next && next !== '/') {
+    url.searchParams.set('next', next);
+  }
+  return origin ? url.toString() : `${url.pathname}${url.search}`;
+}
+
+/** Start Google social sign-in/sign-up through Neon Managed Better Auth. */
+export async function startNeonSocialSignIn(provider: 'google', next: string): Promise<void> {
+  const client = requireClient();
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const errorCallbackURL = origin ? `${origin}/login?error=oauth_failed` : '/login?error=oauth_failed';
+  const result = (await client.signIn.social({
+    provider,
+    callbackURL: neonOAuthCallbackUrl(next),
+    errorCallbackURL,
+  })) as BetterAuthResult<{ url?: string; redirect?: boolean }>;
+  if (result?.error) {
+    unwrapAuthError(result, 'Google sign-in could not be started.');
+  }
+}
+
+/** Finish exchanging a Neon OAuth redirect session into a backend verification JWT. */
+export async function completeNeonOAuthSession(): Promise<{ user: NeonAuthUser; token: string }> {
+  const user = await getNeonSessionUser();
+  if (!user) {
+    throw new Error('Could not complete Google sign-in with Neon Auth.');
+  }
+  const token = await getNeonSessionToken();
+  return { user, token };
+}
+
 type BetterAuthResult<T> = {
   data?: T | null;
   error?: { message?: string | null; statusText?: string | null } | null;

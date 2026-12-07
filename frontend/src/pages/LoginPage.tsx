@@ -1,8 +1,14 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { exchangeNeonToken, resendVerification } from '../api/auth';
 import { useAuth } from '../context/AuthContext';
-import { isNeonAuthEnabled, signInWithNeonEmail } from '../lib/neonAuth';
+import {
+  completeNeonOAuthSession,
+  isNeonAuthEnabled,
+  signInWithNeonEmail,
+  startNeonSocialSignIn,
+  withNeonGoogleProvider,
+} from '../lib/neonAuth';
 import { useAuthConfig } from '../hooks/useAuthConfig';
 import { authErrorMessage, loginErrorMessage, loginReasonNotice } from '../utils/authFlow';
 import { registerPathWithNext, sanitizeNextPath } from '../utils/nextPath';
@@ -35,6 +41,53 @@ export default function LoginPage() {
   // their password. See utils/nextPath.ts.
   const next = sanitizeNextPath(searchParams.get('next'));
   const notice = loginReasonNotice(searchParams.get('reason'));
+  const providers = withNeonGoogleProvider(config.providers);
+  const useNeonGoogle = isNeonAuthEnabled && !config.providers.some((provider) => provider.id === 'google');
+  const oauthHandledRef = useRef(false);
+
+  useEffect(() => {
+    const isNeonCallback = searchParams.get('neon_oauth') === '1' || searchParams.has('neon_auth_session_verifier');
+    if (!isNeonAuthEnabled || !isNeonCallback || oauthHandledRef.current) {
+      return;
+    }
+    oauthHandledRef.current = true;
+    let active = true;
+    (async () => {
+      try {
+        setSubmitting(true);
+        setError('');
+        const { token } = await completeNeonOAuthSession();
+        const tokens = await exchangeNeonToken(token);
+        await setSession(tokens);
+        if (active) {
+          navigate(next, { replace: true });
+        }
+      } catch (err) {
+        if (active) {
+          setError(authErrorMessage(err, 'Could not finish Google sign-in. Please try again.'));
+        }
+      } finally {
+        if (active) {
+          setSubmitting(false);
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [navigate, next, searchParams, setSession]);
+
+  async function onNeonProviderClick(providerId: string) {
+    if (providerId !== 'google') return;
+    try {
+      setSubmitting(true);
+      setError('');
+      await startNeonSocialSignIn('google', next);
+    } catch (err) {
+      setError(authErrorMessage(err, 'Unable to start Google sign-in'));
+      setSubmitting(false);
+    }
+  }
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -101,7 +154,12 @@ export default function LoginPage() {
         ) : null}
       </div>
 
-      <OAuthButtons providers={config.providers} next={next} />
+      <OAuthButtons
+        providers={providers}
+        next={next}
+        onProviderClick={useNeonGoogle ? (providerId) => void onNeonProviderClick(providerId) : undefined}
+        disabled={submitting}
+      />
 
       <form onSubmit={onSubmit} className="stack">
         <div className="field--full">

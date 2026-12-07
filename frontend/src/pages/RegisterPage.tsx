@@ -3,7 +3,12 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { exchangeNeonToken, resendVerification } from '../api/auth';
 import { useAuth } from '../context/AuthContext';
 import { identifyUser } from '../lib/analytics';
-import { isNeonAuthEnabled, signUpWithNeonEmail } from '../lib/neonAuth';
+import {
+  isNeonAuthEnabled,
+  signUpWithNeonEmail,
+  startNeonSocialSignIn,
+  withNeonGoogleProvider,
+} from '../lib/neonAuth';
 import { registerAndIdentify } from '../lib/signupIdentity';
 import { useAuthConfig } from '../hooks/useAuthConfig';
 import { authErrorMessage } from '../utils/authFlow';
@@ -36,6 +41,20 @@ export default function RegisterPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const neonEmailSignup = !config.password_signup_enabled && isNeonAuthEnabled;
+  const providers = withNeonGoogleProvider(config.providers);
+  const useNeonGoogle = isNeonAuthEnabled && !config.providers.some((provider) => provider.id === 'google');
+
+  async function onNeonProviderClick(providerId: string) {
+    if (providerId !== 'google') return;
+    try {
+      setSubmitting(true);
+      setError('');
+      await startNeonSocialSignIn('google', next);
+    } catch (err) {
+      setError(authErrorMessage(err, 'Unable to start Google sign-in'));
+      setSubmitting(false);
+    }
+  }
   // The page a signed-out visitor was headed for, carried through the Sign in
   // link and the Google button below. Anything unsafe falls back to '/', which
   // both drop, so a visitor who opened /register directly is unchanged.
@@ -146,11 +165,13 @@ export default function RegisterPage() {
       </div>
 
       <OAuthButtons
-        providers={config.providers}
+        providers={providers}
         next={next}
         emailAction="sign up"
         googleHint="Works for new and existing Google accounts."
         divider="or sign up with your email"
+        onProviderClick={useNeonGoogle ? (providerId) => void onNeonProviderClick(providerId) : undefined}
+        disabled={submitting}
       />
 
       {config.password_signup_enabled || neonEmailSignup ? (
