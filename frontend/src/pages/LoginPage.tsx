@@ -46,6 +46,20 @@ export default function LoginPage() {
   const oauthHandledRef = useRef(false);
 
   useEffect(() => {
+    const mobileOAuth = searchParams.get('mobile_oauth');
+    if (isNeonAuthEnabled && mobileOAuth === 'start' && !oauthHandledRef.current) {
+      oauthHandledRef.current = true;
+      setSubmitting(true);
+      const callbackUrl = typeof window !== 'undefined'
+        ? `${window.location.origin}/login?neon_oauth=1&mobile_oauth=done`
+        : '/login?neon_oauth=1&mobile_oauth=done';
+      void startNeonSocialSignIn('google', next, callbackUrl).catch((err) => {
+        setError(authErrorMessage(err, 'Unable to start Google sign-in'));
+        setSubmitting(false);
+      });
+      return;
+    }
+
     const isNeonCallback = searchParams.get('neon_oauth') === '1' || searchParams.has('neon_auth_session_verifier');
     if (!isNeonAuthEnabled || !isNeonCallback || oauthHandledRef.current) {
       return;
@@ -57,6 +71,10 @@ export default function LoginPage() {
         setSubmitting(true);
         setError('');
         const { token } = await completeNeonOAuthSession();
+        if (mobileOAuth === 'done' && typeof window !== 'undefined') {
+          window.location.replace(`qiltmobile://auth#neon_token=${encodeURIComponent(token)}`);
+          return;
+        }
         const tokens = await exchangeNeonToken(token);
         await setSession(tokens);
         if (active) {

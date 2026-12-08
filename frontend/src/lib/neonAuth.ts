@@ -43,13 +43,13 @@ export function neonOAuthCallbackUrl(next: string): string {
 }
 
 /** Start Google social sign-in/sign-up through Neon Managed Better Auth. */
-export async function startNeonSocialSignIn(provider: 'google', next: string): Promise<void> {
+export async function startNeonSocialSignIn(provider: 'google', next: string, customCallbackUrl?: string): Promise<void> {
   const client = requireClient();
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const errorCallbackURL = origin ? `${origin}/login?error=oauth_failed` : '/login?error=oauth_failed';
   const result = (await client.signIn.social({
     provider,
-    callbackURL: neonOAuthCallbackUrl(next),
+    callbackURL: customCallbackUrl || neonOAuthCallbackUrl(next),
     errorCallbackURL,
   })) as BetterAuthResult<{ url?: string; redirect?: boolean }>;
   if (result?.error) {
